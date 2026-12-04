@@ -1,0 +1,66 @@
+---
+title: "LLM-Ready Documentation"
+sidebarTitle: LLM-Ready Docs
+description: "Every page of the Spree docs is consumable by LLMs — llms.txt indexes, per-page Markdown, and a local npm package for offline agent reads."
+---
+
+Beyond the [MCP server](/developer/agentic/docs-mcp), the Spree documentation is published in formats designed for direct LLM consumption. Use these when you want to feed docs into a prompt, point a custom agent at an index, or give agents fast local file access.
+
+## llms.txt
+
+Following the [llms.txt convention](https://llmstxt.org), two indexes are published:
+
+| URL | Contents |
+|---|---|
+| [`spreecommerce.org/docs/llms.txt`](https://spreecommerce.org/docs/llms.txt) | An index of every documentation page with links — lets an agent discover and fetch exactly the pages it needs |
+| [`spreecommerce.org/docs/llms-full.txt`](https://spreecommerce.org/docs/llms-full.txt) | The entire documentation in one file — for tools that ingest a single context dump |
+
+## Per-page Markdown
+
+Append `.md` to any docs URL to get the raw Markdown for that page — ideal for fetching a single authoritative page into context:
+
+```text
+https://spreecommerce.org/docs/developer/cli/installation.md
+https://spreecommerce.org/docs/developer/core-concepts/orders.md
+```
+
+## The `@spree/docs` npm package
+
+The full developer documentation also ships as an npm package, so agents working in your repository can `Read` doc files locally — no network round-trips, works offline, and version-pinned to what you installed:
+
+```bash
+pnpm add -D @spree/docs
+```
+
+```text
+node_modules/@spree/docs/dist/
+├── developer/
+│   ├── getting-started/     # setup and quickstarts
+│   ├── core-concepts/       # products, orders, payments, inventory, …
+│   ├── customization/       # decorators, dependencies, events, …
+│   ├── storefront/          # Next.js storefront guides
+│   ├── sdk/                 # TypeScript SDK docs
+│   ├── dashboard/           # React admin dashboard customization and plugins
+│   ├── providers/           # tax, delivery, payment, search and other providers
+│   └── how-to/              # focused guides
+├── api-reference/
+│   ├── store-api/           # Store API guides
+│   ├── admin-api/           # Admin API guides
+│   ├── seller-api/          # Seller API guides
+│   ├── store.yaml           # the full Store API OpenAPI spec
+│   ├── admin.yaml           # the full Admin API OpenAPI spec
+│   └── seller.yaml          # the full Seller API OpenAPI spec
+└── CHANGELOG.md             # what each Spree release changed, newest first
+```
+
+Projects scaffolded with [create-spree-app](/developer/create-spree-app/quickstart) install it automatically.
+
+To find the page that covers a topic, run [`spree docs <words>`](/developer/cli/commands#spree-docs) in the project. It searches these files offline and prints each matching page's path, title and a line of context (`--json` for JSON).
+
+<Note>
+  The package carries the Spree version: `@spree/docs@6.0.4` is the documentation for Spree 6.0.4. create-spree-app projects depend on the Spree major (`^6.0.0-0`), and `spree upgrade` moves the package along with the server. Prefer the [MCP server](/developer/agentic/docs-mcp) when you need docs for a newer Spree than your project runs.
+</Note>
+
+## Generated agent instructions
+
+`create-spree-app` scaffolds every project with an `AGENTS.md` that tells coding agents where the local docs live, how to inspect live data with `spree api`, and that every command goes through the [Spree CLI](/developer/cli/installation) — `spree migrate`, `spree console`, `spree test` — never `bin/rails`, `bundle` or `rake` directly. `server/AGENTS.md` adds the customization patterns to follow. `AGENTS.md` is the only instruction file in each directory, so every agent follows the same instructions. Claude Code 2.1.281 and later reads it when a project has no `CLAUDE.md` (most sessions do from 2.1.277). On an older version, add a `CLAUDE.md` containing `@AGENTS.md` next to each `AGENTS.md`. The scaffold also installs the [agent skills](/developer/agentic/agent-skills) unless you opt out.
