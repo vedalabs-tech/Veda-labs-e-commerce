@@ -1,0 +1,2554 @@
+import type {
+  ListParams,
+  ListResponse,
+  PaginatedResponse,
+  RequestFn,
+  RequestOptions,
+} from '@spree/sdk-core'
+import { getParams, transformListParams } from '@spree/sdk-core'
+import type {
+  AcceptCompanyInvitationParams,
+  AddCompanyMemberParams,
+  AddLineItemParams,
+  Address,
+  AddressCreateParams,
+  AddressUpdateParams,
+  AuthTokens,
+  Cart,
+  Category,
+  CategoryListParams,
+  Channel,
+  Claim,
+  ClaimFilters,
+  ClaimSort,
+  Collection,
+  CollectionListParams,
+  Company,
+  CompanyAddressCreateParams,
+  CompanyAddressUpdateParams,
+  CompanyInvitation,
+  CompanyInvitationFilters,
+  CompanyInvitationSort,
+  CompanyMembership,
+  CompletePaymentSessionParams,
+  CompletePaymentSetupSessionParams,
+  Country,
+  CreateCartParams,
+  CreateClaimParams,
+  CreateDataRequestParams,
+  CreateNewsletterSubscriberParams,
+  CreatePaymentParams,
+  CreatePaymentSessionParams,
+  CreatePaymentSetupSessionParams,
+  CreateReturnParams,
+  CreateWishlistItemParams,
+  CreateWishlistParams,
+  CreditCard,
+  Currency,
+  Customer,
+  CustomFieldDefinition,
+  CustomFieldDefinitionFilters,
+  CustomFieldDefinitionSort,
+  DataRequest,
+  DeliveryMethod,
+  DigitalLink,
+  DigitalLinkFilters,
+  DigitalLinkSort,
+  GiftCard,
+  Locale,
+  LoginCredentials,
+  LogoutParams,
+  Market,
+  NewsletterSubscriber,
+  Order,
+  OrderGroup,
+  OrderListParams,
+  Payment,
+  PaymentSession,
+  PaymentSetupSession,
+  Policy,
+  Product,
+  ProductFiltersParams,
+  ProductFiltersResponse,
+  ProductListParams,
+  RefreshTokenParams,
+  RegisterParams,
+  RequestNewsletterUnsubscribeParams,
+  RequestPasswordResetParams,
+  ResetPasswordParams,
+  Return,
+  ReturnFilters,
+  ReturnSort,
+  Seller,
+  StockLocation,
+  Store,
+  StoreCredit,
+  UpdateCartParams,
+  UpdateCompanyParams,
+  UpdateCustomerParams,
+  UpdateFulfillmentParams,
+  UpdateLineItemParams,
+  UpdatePaymentSessionParams,
+  UpdateWishlistItemParams,
+  UpdateWishlistParams,
+  VerifyNewsletterSubscriberParams,
+  Wishlist,
+  WishlistItem,
+} from './types'
+import type {
+  AddressFilters,
+  AddressSort,
+  CompanyMembershipFilters,
+  CompanyMembershipSort,
+  CreditCardFilters,
+  CreditCardSort,
+  GiftCardFilters,
+  GiftCardSort,
+  OrderFilters,
+  OrderSort,
+  SellerFilters,
+  SellerSort,
+  StoreCreditFilters,
+  StoreCreditSort,
+  WishlistFilters,
+  WishlistSort,
+} from './types/filters.generated'
+
+// The category and collection go at the top level; only the filters are Ransack params.
+function getFiltersParams(params: ProductFiltersParams = {}) {
+  const { q, ...scope } = params
+  return { ...scope, ...transformListParams({ q }) }
+}
+
+interface ApplyStoreCredit {
+  /**
+   * Apply store credit to the cart
+   * @param cartId - Cart prefixed ID
+   * @param amount - How much to apply, as a decimal string (`'10.00'`). Omit it to apply as much
+   *   as the cart can use.
+   */
+  (cartId: string, amount?: string, options?: RequestOptions): Promise<Cart>
+  /** @deprecated Pass the amount as a decimal string (`'25.00'`). A number is refused from 6.5. */
+  (cartId: string, amount: number, options?: RequestOptions): Promise<Cart>
+}
+
+// `pnpm docs:examples` writes the `@example` and `@see` tags on the methods
+// below from examples/ and the API reference. Edit those, not the tags.
+export class StoreClient {
+  /**
+   * Low-level request function for calling custom API endpoints.
+   *
+   * Uses the same auth headers, retry logic, and base URL as all built-in resources.
+   * Paths are relative to `/api/v3/store`.
+   *
+   * @example
+   * ```ts
+   * const brands = await client.request<PaginatedResponse<Brand>>('GET', '/brands')
+   * ```
+   */
+  readonly request: RequestFn
+
+  constructor(request: RequestFn) {
+    this.request = request
+  }
+
+  // ============================================
+  // Authentication
+  // ============================================
+
+  readonly auth = {
+    /**
+     * Login with email and password
+     *
+     * @example
+     * ```ts
+     * const auth = await client.auth.login({
+     *   email: 'customer@example.com',
+     *   password: 'password123',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/authentication/login | API reference}
+     */
+    login: (credentials: LoginCredentials): Promise<AuthTokens> =>
+      this.request<AuthTokens>('POST', '/auth/login', { body: credentials }),
+
+    /**
+     * Refresh access token using a refresh token.
+     * Returns new access JWT + rotated refresh token.
+     * No Authorization header needed — uses refresh_token in body.
+     *
+     * @example
+     * ```ts
+     * const auth = await client.auth.refresh({
+     *   refresh_token: 'rt_xxx',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/authentication/refresh-token | API reference}
+     */
+    refresh: (params: RefreshTokenParams, options?: RequestOptions): Promise<AuthTokens> =>
+      this.request<AuthTokens>('POST', '/auth/refresh', { ...options, body: params }),
+
+    /**
+     * Logout — revokes the refresh token.
+     *
+     * @example
+     * ```ts
+     * await client.auth.logout({
+     *   refresh_token: 'rt_xxx',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/authentication/logout | API reference}
+     */
+    logout: (params: LogoutParams, options?: RequestOptions): Promise<void> =>
+      this.request<void>('POST', '/auth/logout', { ...options, body: params }),
+  }
+
+  // ============================================
+  // Products
+  // ============================================
+
+  readonly products = {
+    /**
+     * List products
+     *
+     * @example
+     * ```ts
+     * const products = await client.products.list({
+     *   page: 1,
+     *   limit: 25,
+     *   sort: 'price',
+     *   search: 'shirt',
+     *   price_gte: '20',
+     *   price_lte: '100',
+     *   with_option_value_ids: ['optval_abc', 'optval_def'],
+     *   expand: ['variants', 'media'],
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/list-products | API reference}
+     */
+    list: (
+      params?: ProductListParams,
+      options?: RequestOptions,
+    ): Promise<PaginatedResponse<Product>> =>
+      this.request<PaginatedResponse<Product>>('GET', '/products', {
+        ...options,
+        params: transformListParams({ ...params }),
+      }),
+
+    /**
+     * Get a product by ID or slug
+     *
+     * @example
+     * ```ts
+     * const product = await client.products.get('spree-tote', {
+     *   expand: ['variants', 'media'],
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/get-a-product | API reference}
+     */
+    get: (
+      idOrSlug: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Product> =>
+      this.request<Product>('GET', `/products/${idOrSlug}`, {
+        ...options,
+        params: getParams(params),
+      }),
+
+    /**
+     * Get available filters for products
+     * Returns filter options (price range, availability, option types, categories) with counts
+     *
+     * @example
+     * ```ts
+     * const filters = await client.products.filters({
+     *   category_id: 'ctg_abc123',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/get-product-filters | API reference}
+     */
+    filters: (
+      params?: ProductFiltersParams,
+      options?: RequestOptions,
+    ): Promise<ProductFiltersResponse> =>
+      this.request<ProductFiltersResponse>('GET', '/products/filters', {
+        ...options,
+        params: getFiltersParams(params),
+      }),
+  }
+
+  // ============================================
+  // Categories
+  // ============================================
+
+  readonly categories = {
+    /**
+     * List categories
+     *
+     * @example
+     * ```ts
+     * const categories = await client.categories.list({
+     *   page: 1,
+     *   limit: 25,
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/list-categories | API reference}
+     */
+    list: (
+      params?: CategoryListParams,
+      options?: RequestOptions,
+    ): Promise<PaginatedResponse<Category>> =>
+      this.request<PaginatedResponse<Category>>('GET', '/categories', {
+        ...options,
+        params: transformListParams({ ...params }),
+      }),
+
+    /**
+     * Get a category by ID or permalink
+     *
+     * @example
+     * ```ts
+     * const category = await client.categories.get('categories/clothing/shirts', {
+     *   expand: ['children'],
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/get-a-category | API reference}
+     */
+    get: (
+      idOrPermalink: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Category> =>
+      this.request<Category>('GET', `/categories/${idOrPermalink}`, {
+        ...options,
+        params: getParams(params),
+      }),
+  }
+
+  /**
+   * Collections — flat, merchandising-driven product groupings ("Summer Sale",
+   * "New Arrivals"). Membership may be curated by the merchant or maintained
+   * automatically from rules; either way it reads the same from the storefront.
+   */
+  /**
+   * Public seller profiles on a marketplace. Only sellers a shopper can
+   * currently buy from are listed — see the Store Sellers endpoint.
+   */
+  readonly sellers = {
+    /**
+     * List sellers. Paginated like every other collection (`page`, `limit`),
+     * and filterable through Ransack — `q[name_cont]` for a name search,
+     * `sort` for ordering.
+     *
+     * Only sellers a shopper can currently buy from are returned; one still
+     * onboarding, suspended, or away on holiday is omitted.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/sellers/list-sellers | API reference}
+     */
+    list: (
+      params?: ListParams<SellerFilters, SellerSort>,
+      options?: RequestOptions,
+    ): Promise<PaginatedResponse<Seller>> =>
+      this.request<PaginatedResponse<Seller>>('GET', '/sellers', {
+        ...options,
+        params: transformListParams({ ...params }),
+      }),
+
+    /**
+     * By slug or prefixed ID, so a storefront can route `/sellers/sparks-audio`.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/sellers/get-a-seller | API reference}
+     */
+    get: (
+      idOrSlug: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Seller> =>
+      this.request<Seller>('GET', `/sellers/${idOrSlug}`, {
+        ...options,
+        params: getParams(params),
+      }),
+  }
+
+  readonly collections = {
+    /**
+     * List collections
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/list-collections | API reference}
+     */
+    list: (
+      params?: CollectionListParams,
+      options?: RequestOptions,
+    ): Promise<PaginatedResponse<Collection>> =>
+      this.request<PaginatedResponse<Collection>>('GET', '/collections', {
+        ...options,
+        params: transformListParams({ ...params }),
+      }),
+
+    /**
+     * Get a collection by ID or permalink
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/get-a-collection | API reference}
+     */
+    get: (
+      idOrPermalink: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Collection> =>
+      this.request<Collection>('GET', `/collections/${idOrPermalink}`, {
+        ...options,
+        params: getParams(params),
+      }),
+
+    products: {
+      /**
+       * List the products in a collection — the collection's product listing
+       * page. Accepts the same filters and sorts as `products.list`; when
+       * `sort` is omitted the collection's own `sort_order` applies, so a
+       * merchant's chosen ordering (including their manual arrangement) is
+       * what a shopper sees by default.
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/product-catalog/list-collection-products | API reference}
+       */
+      list: (
+        idOrPermalink: string,
+        params?: ProductListParams,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Product>> =>
+        this.request<PaginatedResponse<Product>>('GET', `/collections/${idOrPermalink}/products`, {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+    },
+  }
+
+  // ============================================
+  // Countries, Currencies & Locales
+  // ============================================
+
+  readonly countries = {
+    /**
+     * List countries available in the store
+     * Each country includes currency and default_locale derived from its market
+     *
+     * @example
+     * ```ts
+     * const countries = await client.countries.list()
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/list-countries | API reference}
+     */
+    list: (options?: RequestOptions): Promise<ListResponse<Country>> =>
+      this.request<ListResponse<Country>>('GET', '/countries', options),
+
+    /**
+     * Get a country by ISO code
+     * Use `?expand=states` to expand states for address forms
+     * @param iso - ISO 3166-1 alpha-2 code (e.g., "US", "DE")
+     * @example
+     * ```ts
+     * const country = await client.countries.get('US')
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/get-a-country | API reference}
+     */
+    get: (
+      iso: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Country> =>
+      this.request<Country>('GET', `/countries/${iso}`, {
+        ...options,
+        params: getParams(params),
+      }),
+  }
+
+  readonly currencies = {
+    /**
+     * List currencies supported by the store (derived from markets)
+     *
+     * @example
+     * ```ts
+     * const currencies = await client.currencies.list()
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/list-supported-currencies | API reference}
+     */
+    list: (options?: RequestOptions): Promise<ListResponse<Currency>> =>
+      this.request<ListResponse<Currency>>('GET', '/currencies', options),
+  }
+
+  readonly locales = {
+    /**
+     * List locales supported by the store (derived from markets)
+     *
+     * @example
+     * ```ts
+     * const locales = await client.locales.list()
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/list-supported-locales | API reference}
+     */
+    list: (options?: RequestOptions): Promise<ListResponse<Locale>> =>
+      this.request<ListResponse<Locale>>('GET', '/locales', options),
+  }
+
+  readonly channel = {
+    /**
+     * Get the channel this client's requests resolve to (API-key binding →
+     * `channel` client option → store default), including the resolved
+     * `storefront_access` posture (`public` | `prices_hidden` |
+     * `login_required`) and whether guest checkout is allowed. Reachable
+     * before authentication so gated storefronts can render a sign-in wall.
+     *
+     * @example
+     * ```ts
+     * const channel = await client.channel.get()
+     *
+     * if (channel.storefront_access === 'login_required') {
+     *   // render a sign-in wall before any catalog UI
+     * }
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/channel/get-the-current-channel | API reference}
+     */
+    get: (options?: RequestOptions): Promise<Channel> =>
+      this.request<Channel>('GET', '/channel', options),
+  }
+
+  readonly store = {
+    /**
+     * Get the current store's name and default SEO metadata (`seo_title`,
+     * `meta_description`) in the request locale. A field without a
+     * translation falls back to the store's default locale.
+     *
+     * @example
+     * ```ts
+     * const store = await client.store.get()
+     *
+     * const title = store.seo_title ?? store.name
+     * const description = store.meta_description
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/store/get-the-current-store | API reference}
+     */
+    get: (options?: RequestOptions): Promise<Store> =>
+      this.request<Store>('GET', '/store', options),
+  }
+
+  // ============================================
+  // Policies
+  // ============================================
+
+  readonly deliveryMethods = {
+    /**
+     * List storefront-visible delivery methods.
+     * Filter by fulfillment_type to discover pickup options.
+     *
+     * @example
+     * ```ts
+     * const { data: pickupMethods } = await client.deliveryMethods.list({
+     *   fulfillment_type: 'pickup',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/delivery/list-delivery-methods | API reference}
+     */
+    list: (
+      params?: { fulfillment_type?: 'shipping' | 'digital' | 'pickup' | 'pickup_point' },
+      options?: RequestOptions,
+    ): Promise<ListResponse<DeliveryMethod>> =>
+      this.request<ListResponse<DeliveryMethod>>('GET', '/delivery_methods', {
+        ...options,
+        params: params,
+      }),
+
+    get: (id: string, options?: RequestOptions): Promise<DeliveryMethod> =>
+      this.request<DeliveryMethod>('GET', `/delivery_methods/${id}`, options),
+
+    /**
+     * Pickup-enabled stock locations for a pickup delivery method.
+     * Pass cart_id to keep only locations able to fulfill the whole cart
+     * from local stock.
+     *
+     * @example
+     * ```ts
+     * const { data: pickupLocations } = await client.deliveryMethods.pickupLocations('dm_abc123', {
+     *   cart_id: 'cart_abc123',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/delivery/list-pickup-locations | API reference}
+     */
+    pickupLocations: (
+      id: string,
+      params?: { cart_id?: string },
+      options?: RequestOptions,
+    ): Promise<{ data: StockLocation[] }> =>
+      this.request<{ data: StockLocation[] }>('GET', `/delivery_methods/${id}/pickup_locations`, {
+        ...options,
+        params: params,
+      }),
+
+    /** Third-party pickup points near the customer (pickup_point methods). */
+    pickupPoints: (
+      id: string,
+      params: { latitude: number; longitude: number },
+      options?: RequestOptions,
+    ): Promise<{ data: Array<Record<string, unknown>> }> =>
+      this.request<{ data: Array<Record<string, unknown>> }>(
+        'GET',
+        `/delivery_methods/${id}/pickup_points`,
+        {
+          ...options,
+          params: params,
+        },
+      ),
+  }
+
+  readonly policies = {
+    /**
+     * List store policies (return policy, privacy policy, terms of service, etc.)
+     *
+     * @example
+     * ```ts
+     * const policies = await client.policies.list()
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/policies/list-store-policies | API reference}
+     */
+    list: (options?: RequestOptions): Promise<ListResponse<Policy>> =>
+      this.request<ListResponse<Policy>>('GET', '/policies', options),
+
+    /**
+     * Get a policy by slug or prefixed ID
+     * @param id - Policy slug (e.g., 'return-policy') or prefixed ID (e.g., 'pol_abc123')
+     * @example
+     * ```ts
+     * const policy = await client.policies.get('return-policy')
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/policies/get-a-policy | API reference}
+     */
+    get: (id: string, options?: RequestOptions): Promise<Policy> =>
+      this.request<Policy>('GET', `/policies/${id}`, options),
+  }
+
+  // ============================================
+  // Custom fields
+  // ============================================
+
+  readonly customFieldDefinitions = {
+    /**
+     * List the custom fields shoppers fill in, with each field's type, label
+     * and rules. Filter with `resource_type_eq: 'order'` for the fields asked
+     * at checkout, or `'customer'` for registration and the account, then
+     * write values by `full_key` in `custom_fields` on the cart or customer.
+     *
+     * @example
+     * ```ts
+     * // The fields to ask for at checkout, with their type, label and rules.
+     * // They are order fields: the cart holds them until checkout completes, then
+     * // they move to the order. There is no separate `cart` type to ask for.
+     * const checkoutFields = await client.customFieldDefinitions.list({
+     *   resource_type_eq: 'order',
+     * })
+     *
+     * // The fields to ask for at registration and in the customer's account.
+     * const accountFields = await client.customFieldDefinitions.list({
+     *   resource_type_eq: 'customer',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/custom-fields/list-the-custom-fields-shoppers-fill-in | API reference}
+     */
+    list: (
+      params?: ListParams<CustomFieldDefinitionFilters, CustomFieldDefinitionSort>,
+      options?: RequestOptions,
+    ): Promise<PaginatedResponse<CustomFieldDefinition>> =>
+      this.request<PaginatedResponse<CustomFieldDefinition>>('GET', '/custom_field_definitions', {
+        ...options,
+        params: transformListParams({ ...params }),
+      }),
+  }
+
+  // ============================================
+  // Markets
+  // ============================================
+
+  readonly markets = {
+    /**
+     * List all markets for the current store
+     *
+     * @example
+     * ```ts
+     * const markets = await client.markets.list()
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/list-markets | API reference}
+     */
+    list: (options?: RequestOptions): Promise<ListResponse<Market>> =>
+      this.request<ListResponse<Market>>('GET', '/markets', options),
+
+    /**
+     * Get a market by prefixed ID
+     * @param id - Market prefixed ID (e.g., "mkt_k5nR8xLq")
+     * @example
+     * ```ts
+     * const market = await client.markets.get('mkt_xxx')
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/get-a-market | API reference}
+     */
+    get: (id: string, options?: RequestOptions): Promise<Market> =>
+      this.request<Market>('GET', `/markets/${id}`, options),
+
+    /**
+     * Resolve which market applies for a given country
+     * @param country - ISO 3166-1 alpha-2 code (e.g., "DE", "US")
+     * @example
+     * ```ts
+     * const market = await client.markets.resolve('DE')
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/resolve-market-by-country | API reference}
+     */
+    resolve: (country: string, options?: RequestOptions): Promise<Market> =>
+      this.request<Market>('GET', '/markets/resolve', {
+        ...options,
+        params: { country },
+      }),
+
+    /**
+     * Nested resource: Countries in a market
+     */
+    countries: {
+      /**
+       * List countries belonging to a market
+       * @param marketId - Market prefixed ID
+       * @example
+       * ```ts
+       * const countries = await client.markets.countries.list('mkt_xxx')
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/list-countries-in-a-market | API reference}
+       */
+      list: (marketId: string, options?: RequestOptions): Promise<ListResponse<Country>> =>
+        this.request<ListResponse<Country>>('GET', `/markets/${marketId}/countries`, options),
+
+      /**
+       * Get a country by ISO code within a market
+       * @param marketId - Market prefixed ID
+       * @param iso - Country ISO code (e.g., "DE")
+       * @example
+       * ```ts
+       * const country = await client.markets.countries.get('mkt_xxx', 'DE')
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/markets/get-a-country-in-a-market | API reference}
+       */
+      get: (
+        marketId: string,
+        iso: string,
+        params?: { expand?: string[]; fields?: string[] },
+        options?: RequestOptions,
+      ): Promise<Country> =>
+        this.request<Country>('GET', `/markets/${marketId}/countries/${iso}`, {
+          ...options,
+          params: getParams(params),
+        }),
+    },
+  }
+
+  // ============================================
+  // Carts
+  // ============================================
+
+  readonly carts = {
+    /**
+     * List all active (incomplete) carts for the authenticated user
+     *
+     * @example
+     * ```ts
+     * const carts = await client.carts.list({
+     *   token: '<token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/list-active-carts | API reference}
+     */
+    list: (options?: RequestOptions): Promise<PaginatedResponse<Cart>> =>
+      this.request<PaginatedResponse<Cart>>('GET', '/carts', options),
+
+    /**
+     * Get a cart by prefixed ID
+     * @param cartId - Cart prefixed ID (e.g., "cart_abc123")
+     * @example
+     * ```ts
+     * const cart = await client.carts.get('cart_abc123', {
+     *   spreeToken: '<cart-token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/get-a-cart | API reference}
+     */
+    get: (cartId: string, options?: RequestOptions): Promise<Cart> =>
+      this.request<Cart>('GET', `/carts/${cartId}`, options),
+
+    /**
+     * Create a new cart
+     * @param params - Optional cart parameters (e.g., metadata, items)
+     * @example
+     * ```ts
+     * // Create an empty cart
+     * const cart = await client.carts.create()
+     *
+     * // Create a cart with items
+     * const cartWithItems = await client.carts.create({
+     *   items: [{ variant_id: 'variant_abc123', quantity: 2 }],
+     * })
+     *
+     * // Create a cart with custom fields the shopper filled in. Each key is the
+     * // `full_key` of a definition from `client.customFieldDefinitions.list()`.
+     * const cartWithCustomFields = await client.carts.create({
+     *   items: [{ variant_id: 'variant_abc123', quantity: 1 }],
+     *   custom_fields: [
+     *     { key: 'checkout.delivery_date', value: '2026-12-18' },
+     *     { key: 'checkout.gift_message', value: 'Happy birthday, Anna!' },
+     *   ],
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/create-a-new-cart | API reference}
+     */
+    create: (params?: CreateCartParams, options?: RequestOptions): Promise<Cart> =>
+      this.request<Cart>('POST', '/carts', {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Update a cart (email, addresses, special instructions)
+     * @param cartId - Cart prefixed ID
+     * @param params - Cart update parameters
+     * @example
+     * ```ts
+     * const cart = await client.carts.update(
+     *   'cart_abc123',
+     *   {
+     *     email: 'customer@example.com',
+     *     shipping_address: {
+     *       first_name: 'John',
+     *       last_name: 'Doe',
+     *       address1: '123 Main St',
+     *       city: 'New York',
+     *       postal_code: '10001',
+     *       country_code: 'US',
+     *       state_abbr: 'NY',
+     *     },
+     *     // What the shopper filled in at checkout. A blank value removes a field,
+     *     // and fields not named here are left as they are.
+     *     custom_fields: [{ key: 'checkout.delivery_date', value: '2026-12-18' }],
+     *   },
+     *   {
+     *     spreeToken: '<cart-token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/update-a-cart | API reference}
+     */
+    update: (cartId: string, params: UpdateCartParams, options?: RequestOptions): Promise<Cart> =>
+      this.request<Cart>('PATCH', `/carts/${cartId}`, {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Delete/abandon a cart
+     * @param cartId - Cart prefixed ID
+     * @example
+     * ```ts
+     * await client.carts.delete('cart_abc123', {
+     *   spreeToken: '<cart-token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/delete-a-cart | API reference}
+     */
+    delete: (cartId: string, options?: RequestOptions): Promise<void> =>
+      this.request<void>('DELETE', `/carts/${cartId}`, options),
+
+    /**
+     * Associate a guest cart with the currently authenticated user
+     * @param cartId - Cart prefixed ID
+     * @param options - Must include `token` (JWT) for authentication
+     * @example
+     * ```ts
+     * const cart = await client.carts.associate('cart_abc123', {
+     *   token: '<token>',
+     *   spreeToken: '<cart-token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/associate-guest-cart-with-authenticated-user | API reference}
+     */
+    associate: (cartId: string, options: RequestOptions): Promise<Cart> =>
+      this.request<Cart>('PATCH', `/carts/${cartId}/associate`, options),
+
+    /**
+     * Complete the cart and finalize the purchase.
+     * Returns an Order (not Cart). In a marketplace, a cart holding several
+     * sellers' goods divides into one order per seller, and the group it
+     * produced is what comes back — narrow the result with `isOrderGroup`.
+     * @param cartId - Cart prefixed ID
+     * @example
+     * ```ts
+     * const order = await client.carts.complete('cart_abc123', {
+     *   spreeToken: '<cart-token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/complete-cart | API reference}
+     */
+    complete: (cartId: string, options?: RequestOptions): Promise<Order | OrderGroup> =>
+      this.request<Order | OrderGroup>('POST', `/carts/${cartId}/complete`, options),
+
+    /**
+     * Nested resource: the addresses this cart may be shipped or billed to —
+     * the buyer's own book, plus the book of the company set as the cart's
+     * `company_id` and the sites that company inherits from the ones above
+     * it, limited to the countries the cart's market sells to. Every address
+     * listed here is accepted as `shipping_address_id` or `billing_address_id`
+     * on the cart.
+     *
+     * Requires a customer JWT (`token`), unlike the rest of the cart calls: it
+     * returns the account's address books rather than the cart's own data, so a
+     * guest cart token is not accepted. A guest cart has neither book anyway.
+     */
+    addresses: {
+      /**
+       * List the addresses this cart may use. Requires a customer JWT.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const addresses = await client.carts.addresses.list(
+       *   'cart_abc123',
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/list-addresses-this-cart-may-use | API reference}
+       */
+      list: (
+        cartId: string,
+        params?: ListParams<AddressFilters, AddressSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Address>> =>
+        this.request<PaginatedResponse<Address>>('GET', `/carts/${cartId}/addresses`, {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+    },
+
+    /**
+     * Nested resource: Line items
+     */
+    items: {
+      /**
+       * Add an item to the cart.
+       * Returns the updated cart with recalculated totals.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const cart = await client.carts.items.create(
+       *   'cart_abc123',
+       *   {
+       *     variant_id: 'variant_abc123',
+       *     quantity: 2,
+       *     // What the shopper typed for this product, from its `line_item_fields`.
+       *     // Two adds with different values become two lines.
+       *     custom_fields: [{ key: 'custom.engraving', value: 'Anna' }],
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/add-item-to-cart | API reference}
+       */
+      create: (
+        cartId: string,
+        params: AddLineItemParams,
+        options?: RequestOptions,
+      ): Promise<Cart> =>
+        this.request<Cart>('POST', `/carts/${cartId}/items`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Update a line item quantity.
+       * Returns the updated cart with recalculated totals.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const cart = await client.carts.items.update(
+       *   'cart_abc123',
+       *   'li_abc123',
+       *   {
+       *     quantity: 5,
+       *     // Changes the values on this line; fields not named keep theirs.
+       *     custom_fields: [{ key: 'custom.engraving', value: 'Ben' }],
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/update-line-item-quantity | API reference}
+       */
+      update: (
+        cartId: string,
+        lineItemId: string,
+        params: UpdateLineItemParams,
+        options?: RequestOptions,
+      ): Promise<Cart> =>
+        this.request<Cart>('PATCH', `/carts/${cartId}/items/${lineItemId}`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Remove a line item from the cart.
+       * Returns the updated cart with recalculated totals.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const cart = await client.carts.items.delete('cart_abc123', 'li_abc123', {
+       *   spreeToken: '<cart-token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/remove-line-item-from-cart | API reference}
+       */
+      delete: (cartId: string, lineItemId: string, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('DELETE', `/carts/${cartId}/items/${lineItemId}`, options),
+    },
+
+    /**
+     * Nested resource: Discount codes
+     */
+    discountCodes: {
+      /**
+       * Apply a discount code to the cart
+       * @param cartId - Cart prefixed ID
+       * @param code - Promotion discount code to apply (e.g., 'SAVE10')
+       * @example
+       * ```ts
+       * const cart = await client.carts.discountCodes.apply('cart_abc123', 'SAVE10', {
+       *   spreeToken: '<cart-token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/apply-discount-code | API reference}
+       */
+      apply: (cartId: string, code: string, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('POST', `/carts/${cartId}/discount_codes`, {
+          ...options,
+          body: { code },
+        }),
+
+      /**
+       * Remove a discount code from the cart
+       * @param cartId - Cart prefixed ID
+       * @param code - The discount code string to remove (e.g., 'SAVE10')
+       * @example
+       * ```ts
+       * const cart = await client.carts.discountCodes.remove('cart_abc123', 'SAVE10', {
+       *   spreeToken: '<cart-token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/remove-discount-code | API reference}
+       */
+      remove: (cartId: string, code: string, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('DELETE', `/carts/${cartId}/discount_codes/${code}`, options),
+    },
+
+    /**
+     * Nested resource: Gift cards
+     */
+    giftCards: {
+      /**
+       * Apply a gift card to the cart.
+       * Gift cards are treated as a payment method — the cart total remains unchanged
+       * while `amount_due` is reduced.
+       * @param cartId - Cart prefixed ID
+       * @param code - Gift card code to apply
+       * @example
+       * ```ts
+       * const cart = await client.carts.giftCards.apply('cart_abc123', 'GC-ABCD-1234', {
+       *   spreeToken: '<cart-token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/apply-gift-card | API reference}
+       */
+      apply: (cartId: string, code: string, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('POST', `/carts/${cartId}/gift_cards`, {
+          ...options,
+          body: { code },
+        }),
+
+      /**
+       * Remove the applied gift card from the cart
+       * @param cartId - Cart prefixed ID
+       * @param giftCardId - Gift card prefixed ID (e.g., 'gc_abc123')
+       * @example
+       * ```ts
+       * const cart = await client.carts.giftCards.remove('cart_abc123', 'gc_abc123', {
+       *   spreeToken: '<cart-token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/remove-gift-card | API reference}
+       */
+      remove: (cartId: string, giftCardId: string, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('DELETE', `/carts/${cartId}/gift_cards/${giftCardId}`, options),
+    },
+
+    /**
+     * Nested resource: Fulfillments
+     */
+    fulfillments: {
+      /**
+       * Select a delivery rate for a specific fulfillment.
+       * Returns the updated cart with recalculated totals.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const cart = await client.carts.fulfillments.update(
+       *   'cart_abc123',
+       *   'ful_abc123',
+       *   {
+       *     selected_delivery_rate_id: 'dr_abc123',
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/select-delivery-rate-for-fulfillment | API reference}
+       */
+      update: (
+        cartId: string,
+        fulfillmentId: string,
+        params: UpdateFulfillmentParams,
+        options?: RequestOptions,
+      ): Promise<Cart> =>
+        this.request<Cart>('PATCH', `/carts/${cartId}/fulfillments/${fulfillmentId}`, {
+          ...options,
+          body: params,
+        }),
+    },
+
+    /**
+     * Nested resource: Payments
+     */
+    payments: {
+      /**
+       * Create a payment for a non-session payment method (e.g. Check, Cash on Delivery, Bank Transfer).
+       * For session-based payment methods (e.g. Stripe, PayPal), use carts.paymentSessions.create() instead.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const payment = await client.carts.payments.create(
+       *   'cart_abc123',
+       *   {
+       *     payment_method_id: 'pm_abc123',
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/create-payment | API reference}
+       */
+      create: (
+        cartId: string,
+        params: CreatePaymentParams,
+        options?: RequestOptions,
+      ): Promise<Payment> =>
+        this.request<Payment>('POST', `/carts/${cartId}/payments`, { ...options, body: params }),
+    },
+
+    /**
+     * Nested resource: Payment sessions
+     */
+    paymentSessions: {
+      /**
+       * Create a payment session for the cart.
+       * Delegates to the payment gateway to initialize a provider-specific session.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const session = await client.carts.paymentSessions.create(
+       *   'cart_abc123',
+       *   {
+       *     payment_method_id: 'pm_abc123',
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/create-payment-session | API reference}
+       */
+      create: (
+        cartId: string,
+        params: CreatePaymentSessionParams,
+        options?: RequestOptions,
+      ): Promise<PaymentSession> =>
+        this.request<PaymentSession>('POST', `/carts/${cartId}/payment_sessions`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Get a payment session by ID
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const session = await client.carts.paymentSessions.get('cart_abc123', 'ps_abc123', {
+       *   spreeToken: '<cart-token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/get-payment-session | API reference}
+       */
+      get: (cartId: string, sessionId: string, options?: RequestOptions): Promise<PaymentSession> =>
+        this.request<PaymentSession>(
+          'GET',
+          `/carts/${cartId}/payment_sessions/${sessionId}`,
+          options,
+        ),
+
+      /**
+       * Update a payment session.
+       * Delegates to the payment gateway to sync changes with the provider.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const session = await client.carts.paymentSessions.update(
+       *   'cart_abc123',
+       *   'ps_abc123',
+       *   {
+       *     amount: '50.00',
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/update-payment-session | API reference}
+       */
+      update: (
+        cartId: string,
+        sessionId: string,
+        params: UpdatePaymentSessionParams,
+        options?: RequestOptions,
+      ): Promise<PaymentSession> =>
+        this.request<PaymentSession>('PATCH', `/carts/${cartId}/payment_sessions/${sessionId}`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Complete a payment session.
+       * Confirms the payment with the provider, triggering capture/authorization.
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const session = await client.carts.paymentSessions.complete(
+       *   'cart_abc123',
+       *   'ps_abc123',
+       *   {
+       *     session_result: 'success',
+       *   },
+       *   {
+       *     spreeToken: '<cart-token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/complete-payment-session | API reference}
+       */
+      complete: (
+        cartId: string,
+        sessionId: string,
+        params?: CompletePaymentSessionParams,
+        options?: RequestOptions,
+      ): Promise<PaymentSession> =>
+        this.request<PaymentSession>(
+          'PATCH',
+          `/carts/${cartId}/payment_sessions/${sessionId}/complete`,
+          { ...options, body: params },
+        ),
+    },
+
+    /**
+     * Store credits
+     */
+    storeCredits: {
+      /**
+       * @example
+       * ```ts
+       * const cart = await client.carts.storeCredits.apply('cart_abc123', '10.00', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/apply-store-credit | API reference}
+       */
+      apply: ((cartId: string, amount?: string | number, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('POST', `/carts/${cartId}/store_credits`, {
+          ...options,
+          body: amount != null && amount !== '' ? { amount } : undefined,
+        })) as ApplyStoreCredit,
+
+      /**
+       * Remove store credit from the cart
+       * @param cartId - Cart prefixed ID
+       * @example
+       * ```ts
+       * const cart = await client.carts.storeCredits.remove('cart_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/carts/remove-store-credit | API reference}
+       */
+      remove: (cartId: string, options?: RequestOptions): Promise<Cart> =>
+        this.request<Cart>('DELETE', `/carts/${cartId}/store_credits`, options),
+    },
+  }
+
+  // ============================================
+  // Orders (post-purchase, read-only)
+  // ============================================
+
+  readonly orders = {
+    /**
+     * Get a completed order by prefixed ID.
+     * Accessible via JWT (authenticated users) or spreeToken (guests).
+     *
+     * Also accepts the id of the cart the checkout was placed from — the
+     * handle a storefront still holds on its confirmation page. A checkout
+     * that reached several sellers resolves there to the group of orders it
+     * produced rather than to any one of them, exactly as `carts.complete`
+     * answered it; narrow the result with `isOrderGroup`.
+     *
+     * @example
+     * ```ts
+     * const order = await client.orders.get(
+     *   'or_abc123',
+     *   {},
+     *   {
+     *     spreeToken: '<order-token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/orders/get-an-order | API reference}
+     */
+    get: (
+      id: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Order | OrderGroup> =>
+      this.request<Order | OrderGroup>('GET', `/orders/${id}`, {
+        ...options,
+        params: getParams(params),
+      }),
+
+    /**
+     * Returns the customer opened on this order.
+     *
+     * Opening one is all a customer can do — approving, receiving and
+     * refunding are the merchant's, through the Admin API. Whether they may
+     * open one at all is store policy, enforced by a `returns.create.validate`
+     * handler on the server; a rejected request comes back as a 422.
+     */
+    returns: {
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/orders/list-returns | API reference}
+       */
+      list: (
+        orderId: string,
+        params?: ListParams<ReturnFilters, ReturnSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Return>> =>
+        this.request<PaginatedResponse<Return>>('GET', `/orders/${orderId}/returns`, {
+          ...options,
+          params: params ? transformListParams({ ...params }) : undefined,
+        }),
+
+      get: (
+        orderId: string,
+        id: string,
+        params?: { expand?: string[] },
+        options?: RequestOptions,
+      ): Promise<Return> =>
+        this.request<Return>('GET', `/orders/${orderId}/returns/${id}`, {
+          ...options,
+          params: getParams(params),
+        }),
+
+      /**
+       * @param params.items the fulfilled units coming back. `fulfillment_item_id`
+       *   rather than a line item id, because a return is against a shipped unit.
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/orders/open-a-return | API reference}
+       */
+      create: (
+        orderId: string,
+        params: CreateReturnParams,
+        options?: RequestOptions,
+      ): Promise<Return> =>
+        this.request<Return>('POST', `/orders/${orderId}/returns`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * The prepaid return label the merchant bought, if there is one — the
+       * path to fetch it from. The bytes are streamed through the API rather
+       * than served from storage, so fetch this with the customer's
+       * credentials and drive the browser download from a Blob; a 404 means no
+       * label was bought.
+       */
+      labelPath: (orderId: string, id: string): string =>
+        `/api/v3/store/orders/${orderId}/returns/${id}/label`,
+    },
+
+    /**
+     * Claims the customer filed on this order — a damaged, missing or wrong
+     * item. Nothing has to come back, so unlike a return this works whether or
+     * not the order shipped. Approving, denying and resolving are the
+     * merchant's.
+     */
+    claims: {
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/orders/list-claims | API reference}
+       */
+      list: (
+        orderId: string,
+        params?: ListParams<ClaimFilters, ClaimSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Claim>> =>
+        this.request<PaginatedResponse<Claim>>('GET', `/orders/${orderId}/claims`, {
+          ...options,
+          params: params ? transformListParams({ ...params }) : undefined,
+        }),
+
+      get: (
+        orderId: string,
+        id: string,
+        params?: { expand?: string[] },
+        options?: RequestOptions,
+      ): Promise<Claim> =>
+        this.request<Claim>('GET', `/orders/${orderId}/claims/${id}`, {
+          ...options,
+          params: getParams(params),
+        }),
+
+      /**
+       * @param params.reason_id one of the store's claim reasons
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/orders/open-a-claim | API reference}
+       */
+      create: (
+        orderId: string,
+        params: CreateClaimParams,
+        options?: RequestOptions,
+      ): Promise<Claim> =>
+        this.request<Claim>('POST', `/orders/${orderId}/claims`, {
+          ...options,
+          body: params,
+        }),
+    },
+  }
+
+  // ============================================
+  // Customer
+  // ============================================
+
+  readonly customers = {
+    /**
+     * Register a new customer account
+     *
+     * @example
+     * ```ts
+     * const auth = await client.customers.create({
+     *   email: 'newuser@example.com',
+     *   password: 'password123',
+     *   password_confirmation: 'password123',
+     *   first_name: 'John',
+     *   last_name: 'Doe',
+     *   phone: '+1234567890',
+     *   accepts_email_marketing: true,
+     *   metadata: { source: 'storefront' },
+     *   // Fields the customer filled in at registration. Each key is the `full_key`
+     *   // of a definition from `client.customFieldDefinitions.list()`.
+     *   custom_fields: [
+     *     { key: 'profile.birthday', value: '1990-05-14' },
+     *     { key: 'profile.preferred_contact', value: 'email' },
+     *   ],
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/register-a-new-customer | API reference}
+     */
+    create: (params: RegisterParams): Promise<AuthTokens> =>
+      this.request<AuthTokens>('POST', '/customers', { body: params }),
+  }
+
+  // ============================================
+  // Newsletter Subscribers
+  // ============================================
+
+  readonly newsletterSubscribers = {
+    /**
+     * Subscribe an email address to the newsletter for the current store.
+     * Guests get an unverified record; pass a JWT via `options.token` to link
+     * to a customer (auto-verifies when the JWT email matches `params.email`).
+     * `redirect_url` is dropped from the webhook payload when it's not in the
+     * store's allowed origins.
+     *
+     * @example
+     * ```ts
+     * const subscriber = await client.newsletterSubscribers.create({
+     *   email: 'subscriber@example.com',
+     *   redirect_url: 'https://your-store.com/newsletter/confirm',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/newsletter-subscribers/subscribe-to-the-newsletter | API reference}
+     */
+    create: (
+      params: CreateNewsletterSubscriberParams,
+      options?: RequestOptions,
+    ): Promise<NewsletterSubscriber> =>
+      this.request<NewsletterSubscriber>('POST', '/newsletter_subscribers', {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Confirm a pending subscription using the token from the confirmation email.
+     *
+     * @example
+     * ```ts
+     * const subscriber = await client.newsletterSubscribers.verify({
+     *   token: 'abc123def456',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/newsletter-subscribers/verify-a-newsletter-subscription | API reference}
+     */
+    verify: (
+      params: VerifyNewsletterSubscriberParams,
+      options?: RequestOptions,
+    ): Promise<NewsletterSubscriber> =>
+      this.request<NewsletterSubscriber>('POST', '/newsletter_subscribers/verify', {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Request an unsubscribe link for an email address. When a subscriber
+     * exists, a `newsletter_subscriber.unsubscribe_requested` webhook event
+     * fires carrying the unsubscribe token; the response is always 202 to
+     * prevent email enumeration. `redirect_url` is dropped from the webhook
+     * payload when it's not in the store's allowed origins.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/newsletter-subscribers/request-an-unsubscribe-token | API reference}
+     */
+    requestUnsubscribe: (
+      params: RequestNewsletterUnsubscribeParams,
+      options?: RequestOptions,
+    ): Promise<void> =>
+      this.request<void>('POST', '/newsletter_subscribers/request_unsubscribe', {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Unsubscribe from the newsletter. Pass a JWT via `options.token` for a
+     * signed-in customer removing their own subscription (its id comes from
+     * `customer.newsletter_subscriber` on GET /customers/me), or
+     * `params.token` with the unsubscribe token from an email link.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/newsletter-subscribers/unsubscribe-from-the-newsletter | API reference}
+     */
+    delete: (id: string, params?: { token?: string }, options?: RequestOptions): Promise<void> =>
+      this.request<void>('DELETE', `/newsletter_subscribers/${id}`, {
+        ...options,
+        params: params?.token ? { token: params.token } : undefined,
+      }),
+  }
+
+  readonly customer = {
+    /**
+     * Get current customer profile
+     *
+     * @example
+     * ```ts
+     * const customer = await client.customer.get({
+     *   token: '<token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-current-customer-profile | API reference}
+     */
+    get: (options?: RequestOptions): Promise<Customer> =>
+      this.request<Customer>('GET', '/customers/me', options),
+
+    /**
+     * Update current customer profile
+     *
+     * @example
+     * ```ts
+     * const customer = await client.customer.update(
+     *   {
+     *     first_name: 'John',
+     *     last_name: 'Doe',
+     *     metadata: { preferred_contact: 'email' },
+     *   },
+     *   {
+     *     token: '<token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/update-current-customer-profile | API reference}
+     */
+    update: (params: UpdateCustomerParams, options?: RequestOptions): Promise<Customer> =>
+      this.request<Customer>('PATCH', '/customers/me', {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Nested resource: Addresses
+     */
+    addresses: {
+      /**
+       * List customer addresses
+       *
+       * @example
+       * ```ts
+       * const addresses = await client.customer.addresses.list(
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/list-customer-addresses | API reference}
+       */
+      list: (
+        params?: ListParams<AddressFilters, AddressSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Address>> =>
+        this.request<PaginatedResponse<Address>>('GET', '/customers/me/addresses', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get an address by ID
+       *
+       * @example
+       * ```ts
+       * const address = await client.customer.addresses.get('addr_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-an-address | API reference}
+       */
+      get: (id: string, options?: RequestOptions): Promise<Address> =>
+        this.request<Address>('GET', `/customers/me/addresses/${id}`, options),
+
+      /**
+       * Create an address
+       *
+       * @example
+       * ```ts
+       * const address = await client.customer.addresses.create(
+       *   {
+       *     first_name: 'John',
+       *     last_name: 'Doe',
+       *     address1: '123 Main St',
+       *     city: 'New York',
+       *     postal_code: '10001',
+       *     country_code: 'US',
+       *     state_abbr: 'NY',
+       *     phone: '+1 555 123 4567',
+       *   },
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/create-an-address | API reference}
+       */
+      create: (params: AddressCreateParams, options?: RequestOptions): Promise<Address> =>
+        this.request<Address>('POST', '/customers/me/addresses', {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Update an address
+       *
+       * @example
+       * ```ts
+       * const address = await client.customer.addresses.update(
+       *   'addr_abc123',
+       *   {
+       *     city: 'Los Angeles',
+       *   },
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/update-an-address | API reference}
+       */
+      update: (
+        id: string,
+        params: AddressUpdateParams,
+        options?: RequestOptions,
+      ): Promise<Address> =>
+        this.request<Address>('PATCH', `/customers/me/addresses/${id}`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Delete an address
+       *
+       * @example
+       * ```ts
+       * await client.customer.addresses.delete('addr_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/delete-an-address | API reference}
+       */
+      delete: (id: string, options?: RequestOptions): Promise<void> =>
+        this.request<void>('DELETE', `/customers/me/addresses/${id}`, options),
+    },
+
+    /**
+     * Nested resource: GDPR data requests (a copy of the customer's data, or its erasure)
+     */
+    dataRequests: {
+      /**
+       * List the customer's data requests, most recent first
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/list-data-requests | API reference}
+       */
+      list: (
+        params?: ListParams,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<DataRequest>> =>
+        this.request<PaginatedResponse<DataRequest>>('GET', '/customers/me/data_requests', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get one of the customer's data requests. Never carries the download
+       * link: that goes only to the holder of the emailed confirmation token.
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-a-data-request | API reference}
+       */
+      get: (id: string, options?: RequestOptions): Promise<DataRequest> =>
+        this.request<DataRequest>('GET', `/customers/me/data_requests/${id}`, options),
+
+      /**
+       * Open a data request. Nothing happens until it is confirmed from the
+       * link emailed to the customer's address, which opens `redirect_url`
+       * with the token appended (see `client.dataRequests.confirm`). Erasure
+       * needs `current_password`.
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/open-a-data-request | API reference}
+       */
+      create: (params?: CreateDataRequestParams, options?: RequestOptions): Promise<DataRequest> =>
+        this.request<DataRequest>('POST', '/customers/me/data_requests', {
+          ...options,
+          body: params,
+        }),
+    },
+
+    /**
+     * Nested resource: Credit Cards
+     */
+    creditCards: {
+      /**
+       * List customer credit cards
+       *
+       * @example
+       * ```ts
+       * const cards = await client.customer.creditCards.list(
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/list-saved-credit-cards | API reference}
+       */
+      list: (
+        params?: ListParams<CreditCardFilters, CreditCardSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<CreditCard>> =>
+        this.request<PaginatedResponse<CreditCard>>('GET', '/customers/me/credit_cards', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get a credit card by ID
+       *
+       * @example
+       * ```ts
+       * const card = await client.customer.creditCards.get('card_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-a-credit-card | API reference}
+       */
+      get: (id: string, options?: RequestOptions): Promise<CreditCard> =>
+        this.request<CreditCard>('GET', `/customers/me/credit_cards/${id}`, options),
+
+      /**
+       * Delete a credit card
+       *
+       * @example
+       * ```ts
+       * await client.customer.creditCards.delete('card_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/delete-a-credit-card | API reference}
+       */
+      delete: (id: string, options?: RequestOptions): Promise<void> =>
+        this.request<void>('DELETE', `/customers/me/credit_cards/${id}`, options),
+    },
+
+    /**
+     * Nested resource: Gift Cards
+     */
+    giftCards: {
+      /**
+       * List customer gift cards
+       * Returns gift cards associated with the current user, ordered by newest first
+       *
+       * @example
+       * ```ts
+       * const giftCards = await client.customer.giftCards.list(
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/list-gift-cards | API reference}
+       */
+      list: (
+        params?: ListParams<GiftCardFilters, GiftCardSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<GiftCard>> =>
+        this.request<PaginatedResponse<GiftCard>>('GET', '/customers/me/gift_cards', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get a gift card by ID
+       *
+       * @example
+       * ```ts
+       * const giftCard = await client.customer.giftCards.get('gc_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-a-gift-card | API reference}
+       */
+      get: (id: string, options?: RequestOptions): Promise<GiftCard> =>
+        this.request<GiftCard>('GET', `/customers/me/gift_cards/${id}`, options),
+    },
+
+    /**
+     * Nested resource: Store Credits
+     */
+    storeCredits: {
+      /**
+       * List store credits for the authenticated customer.
+       * Filtered by current store and currency.
+       * Supports Ransack filtering (e.g. `q[amount_remaining_gt]: 0`).
+       *
+       * @example
+       * ```ts
+       * const credits = await client.customer.storeCredits.list(
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/list-store-credits | API reference}
+       */
+      list: (
+        params?: ListParams<StoreCreditFilters, StoreCreditSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<StoreCredit>> =>
+        this.request<PaginatedResponse<StoreCredit>>('GET', '/customers/me/store_credits', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get a store credit by ID
+       *
+       * @example
+       * ```ts
+       * const credit = await client.customer.storeCredits.get('credit_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-a-store-credit | API reference}
+       */
+      get: (id: string, options?: RequestOptions): Promise<StoreCredit> =>
+        this.request<StoreCredit>('GET', `/customers/me/store_credits/${id}`, options),
+    },
+
+    /**
+     * Nested resource: Digital Links
+     *
+     * Everything the signed-in customer can download, across all their
+     * completed orders — the data behind a "my downloads" page.
+     */
+    digitalLinks: {
+      /**
+       * List the customer's downloads, newest first.
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/digital-links/list-my-digital-links | API reference}
+       */
+      list: (
+        params?: ListParams<DigitalLinkFilters, DigitalLinkSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<DigitalLink>> =>
+        this.request<PaginatedResponse<DigitalLink>>('GET', '/customers/me/digital_links', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get one download by ID. Each record carries a `download_url` — point the
+       * browser at it; the response redirects to short-lived storage, so follow
+       * redirects rather than reading the body.
+       */
+      get: (id: string, options?: RequestOptions): Promise<DigitalLink> =>
+        this.request<DigitalLink>('GET', `/customers/me/digital_links/${id}`, options),
+    },
+
+    /**
+     * Nested resource: Orders (customer order history)
+     */
+    orders: {
+      /**
+       * List completed orders for the authenticated customer
+       *
+       * @example
+       * ```ts
+       * const orders = await client.customer.orders.list(
+       *   {
+       *     completed_at_gt: '2026-01-01',
+       *     sort: '-completed_at',
+       *   },
+       *   { token: '<token>' },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/list-orders | API reference}
+       */
+      list: (
+        params?: OrderListParams,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Order>> =>
+        this.request<PaginatedResponse<Order>>('GET', '/customers/me/orders', {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * Get a completed order by prefixed ID
+       *
+       * @example
+       * ```ts
+       * const order = await client.customer.orders.get(
+       *   'or_abc123',
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-an-order | API reference}
+       */
+      get: (
+        id: string,
+        params?: { expand?: string[]; fields?: string[] },
+        options?: RequestOptions,
+      ): Promise<Order> =>
+        this.request<Order>('GET', `/customers/me/orders/${id}`, {
+          ...options,
+          params: getParams(params),
+        }),
+    },
+
+    /**
+     * Nested resource: Payment Setup Sessions (save payment methods for future use)
+     */
+    paymentSetupSessions: {
+      /**
+       * Create a payment setup session
+       * Delegates to the payment gateway to initialize a setup flow for saving a payment method
+       *
+       * @example
+       * ```ts
+       * const session = await client.customer.paymentSetupSessions.create(
+       *   {
+       *     payment_method_id: 'pm_abc123',
+       *   },
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/create-payment-setup-session | API reference}
+       */
+      create: (
+        params: CreatePaymentSetupSessionParams,
+        options?: RequestOptions,
+      ): Promise<PaymentSetupSession> =>
+        this.request<PaymentSetupSession>('POST', '/customers/me/payment_setup_sessions', {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Get a payment setup session by ID
+       *
+       * @example
+       * ```ts
+       * const session = await client.customer.paymentSetupSessions.get('pss_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-payment-setup-session | API reference}
+       */
+      get: (id: string, options?: RequestOptions): Promise<PaymentSetupSession> =>
+        this.request<PaymentSetupSession>(
+          'GET',
+          `/customers/me/payment_setup_sessions/${id}`,
+          options,
+        ),
+
+      /**
+       * Complete a payment setup session
+       * Confirms the setup with the provider, resulting in a saved payment method
+       *
+       * @example
+       * ```ts
+       * const session = await client.customer.paymentSetupSessions.complete(
+       *   'pss_abc123',
+       *   {},
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/complete-payment-setup-session | API reference}
+       */
+      complete: (
+        id: string,
+        params?: CompletePaymentSetupSessionParams,
+        options?: RequestOptions,
+      ): Promise<PaymentSetupSession> =>
+        this.request<PaymentSetupSession>(
+          'PATCH',
+          `/customers/me/payment_setup_sessions/${id}/complete`,
+          { ...options, body: params },
+        ),
+    },
+  }
+
+  // ============================================
+  // Data Requests (by confirmation token)
+  // ============================================
+
+  readonly dataRequests = {
+    /**
+     * Get the data request a confirmation token belongs to, with the download
+     * link once the export is ready. Needs no signed-in customer.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/get-a-data-request-by-its-confirmation-token | API reference}
+     */
+    get: (token: string, options?: RequestOptions): Promise<DataRequest> =>
+      this.request<DataRequest>('GET', `/data_requests/${encodeURIComponent(token)}`, options),
+
+    /**
+     * Confirm a data request with the token from the confirmation email, and
+     * start the work. Call it when the person presses a button, never on page
+     * load: some mail scanners open links and run the page's scripts.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/customers/confirm-a-data-request | API reference}
+     */
+    confirm: (token: string, options?: RequestOptions): Promise<DataRequest> =>
+      this.request<DataRequest>(
+        'POST',
+        `/data_requests/${encodeURIComponent(token)}/confirmation`,
+        options,
+      ),
+  }
+
+  // ============================================
+  // Password Resets
+  // ============================================
+
+  readonly passwordResets = {
+    /**
+     * Request a password reset email.
+     * Always succeeds (202) to prevent email enumeration.
+     *
+     * @example
+     * ```ts
+     * await client.passwordResets.create({
+     *   email: 'customer@example.com',
+     *   redirect_url: 'https://myshop.com/reset-password',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/authentication/request-a-password-reset | API reference}
+     */
+    create: (params: RequestPasswordResetParams): Promise<{ message: string }> =>
+      this.request<{ message: string }>('POST', '/password_resets', {
+        body: params,
+      }),
+
+    /**
+     * Reset password using the token from the email.
+     * Returns a JWT token on success (auto-login).
+     * @param token - Password reset token from the email
+     * @example
+     * ```ts
+     * const auth = await client.passwordResets.update('reset-token-from-email', {
+     *   password: 'newsecurepassword',
+     *   password_confirmation: 'newsecurepassword',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/authentication/reset-password-with-token | API reference}
+     */
+    update: (token: string, params: ResetPasswordParams): Promise<AuthTokens> =>
+      this.request<AuthTokens>('PATCH', `/password_resets/${token}`, { body: params }),
+  }
+
+  // ============================================
+  // Companies (B2B self-service)
+  // ============================================
+
+  /**
+   * The signed-in buyer's company directory. Every endpoint requires a
+   * customer JWT and standing over the node — a membership on it or an
+   * ancestor; within a company, any member may read and manage the directory
+   * (roles and approvals are an Enterprise layer).
+   */
+  readonly account = {
+    /**
+     * The buyer's memberships, each with its node and ancestor path.
+     *
+     * @example
+     * ```ts
+     * // The buyer's memberships, each carrying its node and the path above it.
+     * const { data: memberships } = await client.account.companies({ token: '<token>' })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/list-my-company-memberships | API reference}
+     */
+    companies: (
+      options?: RequestOptions,
+    ): Promise<{ data: Array<CompanyMembership & { company: Company }> }> =>
+      this.request<{ data: Array<CompanyMembership & { company: Company }> }>(
+        'GET',
+        '/account/companies',
+        options,
+      ),
+  }
+
+  readonly companies = {
+    /**
+     * @example
+     * ```ts
+     * const company = await client.companies.get('comp_86Rf07xd4z', { token: '<token>' })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/get-a-company-node | API reference}
+     */
+    get: (id: string, options?: RequestOptions): Promise<Company> =>
+      this.request<Company>('GET', `/companies/${id}`, options),
+
+    /**
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/update-a-company-node | API reference}
+     */
+    update: (id: string, params: UpdateCompanyParams, options?: RequestOptions): Promise<Company> =>
+      this.request<Company>('PATCH', `/companies/${id}`, { ...options, body: params }),
+
+    addresses: {
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/list-the-company-address-book | API reference}
+       */
+      list: (
+        companyId: string,
+        params?: ListParams<AddressFilters, AddressSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Address>> =>
+        this.request<PaginatedResponse<Address>>('GET', `/companies/${companyId}/addresses`, {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/add-an-address-book-entry | API reference}
+       */
+      create: (
+        companyId: string,
+        params: CompanyAddressCreateParams,
+        options?: RequestOptions,
+      ): Promise<Address> =>
+        this.request<Address>('POST', `/companies/${companyId}/addresses`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/update-an-address-book-entry | API reference}
+       */
+      update: (
+        companyId: string,
+        id: string,
+        params: CompanyAddressUpdateParams,
+        options?: RequestOptions,
+      ): Promise<Address> =>
+        this.request<Address>('PATCH', `/companies/${companyId}/addresses/${id}`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/remove-an-address-book-entry | API reference}
+       */
+      delete: (companyId: string, id: string, options?: RequestOptions): Promise<void> =>
+        this.request<void>('DELETE', `/companies/${companyId}/addresses/${id}`, options),
+    },
+
+    members: {
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/list-company-members | API reference}
+       */
+      list: (
+        companyId: string,
+        params?: ListParams<CompanyMembershipFilters, CompanyMembershipSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<CompanyMembership>> =>
+        this.request<PaginatedResponse<CompanyMembership>>(
+          'GET',
+          `/companies/${companyId}/members`,
+          {
+            ...options,
+            params: transformListParams({ ...params }),
+          },
+        ),
+
+      /**
+       * Invites a person by email. Even an existing customer joins only by
+       * accepting the emailed invitation, so this always returns the
+       * invitation.
+       *
+       * @example
+       * ```ts
+       * // Always an emailed invitation (cinv_…), even for an existing customer.
+       * const invitation = await client.companies.members.create(
+       *   'comp_86Rf07xd4z',
+       *   { customer_email: 'colleague@acme.test' },
+       *   { token: '<token>' },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/add-a-member-by-email | API reference}
+       */
+      create: (
+        companyId: string,
+        params: AddCompanyMemberParams,
+        options?: RequestOptions,
+      ): Promise<CompanyInvitation> =>
+        this.request<CompanyInvitation>('POST', `/companies/${companyId}/members`, {
+          ...options,
+          body: params,
+        }),
+
+      /** Withdraws the member's standing. The customer account is untouched. */
+      delete: (companyId: string, id: string, options?: RequestOptions): Promise<void> =>
+        this.request<void>('DELETE', `/companies/${companyId}/members/${id}`, options),
+    },
+
+    invitations: {
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/list-pending-company-invitations | API reference}
+       */
+      list: (
+        companyId: string,
+        params?: ListParams<CompanyInvitationFilters, CompanyInvitationSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<CompanyInvitation>> =>
+        this.request<PaginatedResponse<CompanyInvitation>>(
+          'GET',
+          `/companies/${companyId}/invitations`,
+          { ...options, params: transformListParams({ ...params }) },
+        ),
+
+      /**
+       * Revokes a pending invitation; its token then stops resolving.
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/revoke-an-invitation | API reference}
+       */
+      delete: (companyId: string, id: string, options?: RequestOptions): Promise<void> =>
+        this.request<void>('DELETE', `/companies/${companyId}/invitations/${id}`, options),
+    },
+
+    /** Completed purchases across the node's subtree. */
+    orders: {
+      /**
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/list-the-company-purchases | API reference}
+       */
+      list: (
+        companyId: string,
+        params?: ListParams<OrderFilters, OrderSort>,
+        options?: RequestOptions,
+      ): Promise<PaginatedResponse<Order>> =>
+        this.request<PaginatedResponse<Order>>('GET', `/companies/${companyId}/orders`, {
+          ...options,
+          params: transformListParams({ ...params }),
+        }),
+    },
+  }
+
+  /**
+   * Invitations: members revoke by prefixed id; invitees look up and accept
+   * by the plaintext token from the invite email (no authentication needed —
+   * the token is the credential, and acceptance may register the account).
+   */
+  readonly companyInvitations = {
+    /**
+     * Pass `expand: ['company']` to get the company the invitation is to.
+     *
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/look-up-an-invitation | API reference}
+     */
+    lookup: (
+      token: string,
+      params?: { expand?: string[] },
+      options?: RequestOptions,
+    ): Promise<CompanyInvitation> =>
+      this.request<CompanyInvitation>('GET', `/company_invitations/${token}`, {
+        ...options,
+        params: getParams(params),
+      }),
+
+    /**
+     * Accepts by token: pass a registration payload for a new account (it is
+     * created with the invited email), or call authenticated to bind the
+     * invitation to the signed-in customer. Returns the created membership.
+     *
+     * @example
+     * ```ts
+     * // Unauthenticated: the token from the invite email is the credential, and the
+     * // registration payload creates the account with the invited address.
+     * const membership = await client.companyInvitations.accept('<invitation-token>', {
+     *   first_name: 'Ada',
+     *   password: 'a-strong-password',
+     *   password_confirmation: 'a-strong-password',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/companies/accept-an-invitation | API reference}
+     */
+    accept: (
+      token: string,
+      params?: AcceptCompanyInvitationParams,
+      options?: RequestOptions,
+    ): Promise<CompanyMembership> =>
+      this.request<CompanyMembership>('POST', `/company_invitations/${token}/accept`, {
+        ...options,
+        body: params ?? {},
+      }),
+
+    /** Revokes a pending invitation (member-authenticated, by prefixed id). */
+    delete: (id: string, options?: RequestOptions): Promise<void> =>
+      this.request<void>('DELETE', `/company_invitations/${id}`, options),
+  }
+
+  // ============================================
+  // Wishlists
+  // ============================================
+
+  readonly wishlists = {
+    /**
+     * List wishlists
+     *
+     * @example
+     * ```ts
+     * const wishlists = await client.wishlists.list(
+     *   {},
+     *   {
+     *     token: '<token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/list-wishlists | API reference}
+     */
+    list: (
+      params?: ListParams<WishlistFilters, WishlistSort>,
+      options?: RequestOptions,
+    ): Promise<PaginatedResponse<Wishlist>> =>
+      this.request<PaginatedResponse<Wishlist>>('GET', '/wishlists', {
+        ...options,
+        params: transformListParams({ ...params }),
+      }),
+
+    /**
+     * Get a wishlist by ID
+     *
+     * @example
+     * ```ts
+     * const wishlist = await client.wishlists.get(
+     *   'wl_abc123',
+     *   {
+     *     expand: ['items.product'],
+     *   },
+     *   {
+     *     token: '<token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/get-a-wishlist | API reference}
+     */
+    get: (
+      id: string,
+      params?: { expand?: string[]; fields?: string[] },
+      options?: RequestOptions,
+    ): Promise<Wishlist> =>
+      this.request<Wishlist>('GET', `/wishlists/${id}`, {
+        ...options,
+        params: getParams(params),
+      }),
+
+    /**
+     * Create a wishlist
+     *
+     * @example
+     * ```ts
+     * const wishlist = await client.wishlists.create(
+     *   {
+     *     name: 'Birthday Ideas',
+     *     is_private: true,
+     *   },
+     *   {
+     *     token: '<token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/create-a-wishlist | API reference}
+     */
+    create: (params: CreateWishlistParams, options?: RequestOptions): Promise<Wishlist> =>
+      this.request<Wishlist>('POST', '/wishlists', {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Update a wishlist
+     *
+     * @example
+     * ```ts
+     * const wishlist = await client.wishlists.update(
+     *   'wl_abc123',
+     *   {
+     *     name: 'Updated Name',
+     *   },
+     *   {
+     *     token: '<token>',
+     *   },
+     * )
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/update-a-wishlist | API reference}
+     */
+    update: (
+      id: string,
+      params: UpdateWishlistParams,
+      options?: RequestOptions,
+    ): Promise<Wishlist> =>
+      this.request<Wishlist>('PATCH', `/wishlists/${id}`, {
+        ...options,
+        body: params,
+      }),
+
+    /**
+     * Delete a wishlist
+     *
+     * @example
+     * ```ts
+     * await client.wishlists.delete('wl_abc123', {
+     *   token: '<token>',
+     * })
+     * ```
+     * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/delete-a-wishlist | API reference}
+     */
+    delete: (id: string, options?: RequestOptions): Promise<void> =>
+      this.request<void>('DELETE', `/wishlists/${id}`, options),
+
+    /**
+     * Nested resource: Wishlist items
+     */
+    items: {
+      /**
+       * Add an item to a wishlist
+       *
+       * @example
+       * ```ts
+       * const item = await client.wishlists.items.create(
+       *   'wl_abc123',
+       *   {
+       *     variant_id: 'variant_abc123',
+       *     quantity: 1,
+       *   },
+       *   {
+       *     token: '<token>',
+       *   },
+       * )
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/add-item-to-wishlist | API reference}
+       */
+      create: (
+        wishlistId: string,
+        params: CreateWishlistItemParams,
+        options?: RequestOptions,
+      ): Promise<WishlistItem> =>
+        this.request<WishlistItem>('POST', `/wishlists/${wishlistId}/items`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Update a wishlist item
+       *
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/update-a-wishlist-item | API reference}
+       */
+      update: (
+        wishlistId: string,
+        itemId: string,
+        params: UpdateWishlistItemParams,
+        options?: RequestOptions,
+      ): Promise<WishlistItem> =>
+        this.request<WishlistItem>('PATCH', `/wishlists/${wishlistId}/items/${itemId}`, {
+          ...options,
+          body: params,
+        }),
+
+      /**
+       * Remove an item from a wishlist
+       *
+       * @example
+       * ```ts
+       * await client.wishlists.items.delete('wl_abc123', 'wi_abc123', {
+       *   token: '<token>',
+       * })
+       * ```
+       * @see {@link https://spreecommerce.org/docs/api-reference/store-api/wishlists/remove-item-from-wishlist | API reference}
+       */
+      delete: (wishlistId: string, itemId: string, options?: RequestOptions): Promise<void> =>
+        this.request<void>('DELETE', `/wishlists/${wishlistId}/items/${itemId}`, options),
+    },
+  }
+}
