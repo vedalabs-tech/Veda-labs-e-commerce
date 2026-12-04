@@ -1,0 +1,122 @@
+require 'spec_helper'
+
+RSpec.describe Spree::RansackableAttributes do
+  describe 'for the back office' do
+    it 'allows every allowlisted association and attribute' do
+      expect(Spree::Order.ransackable_associations).to include('customer', 'promotions')
+      expect(Spree::Order.ransackable_attributes).to include('email')
+      expect(Spree::Variant.ransackable_attributes).to include('cost_price')
+    end
+
+    it 'offers the shared defaults only where the model has them' do
+      expect(Spree::CustomFieldDefinition.ransackable_attributes).not_to include('name', 'position')
+      expect(Spree::CustomFieldDefinition.ransackable_attributes).to include('id', 'label', 'created_at')
+      expect(Spree::Product.ransackable_attributes).to include('name')
+      expect(Spree::Category.ransackable_attributes).to include('position')
+    end
+  end
+
+  describe 'for the Store API' do
+    it 'reaches only the associations a storefront filters by' do
+      expect(Spree::Product.ransackable_associations(:store)).to match_array(%w[tags storefront_categories])
+      expect(Spree::Order.ransackable_associations(:store)).to be_empty
+    end
+
+    it 'drops private attributes' do
+      expect(Spree::Order.ransackable_attributes(:store)).not_to include('email', 'considered_risky')
+      expect(Spree::Order.ransackable_attributes(:store)).to include('number')
+      expect(Spree::Variant.ransackable_attributes(:store)).not_to include('cost_price')
+      expect(Spree::StoreCredit.ransackable_attributes(:store)).not_to include('memo')
+    end
+  end
+
+  describe 'for the Seller API' do
+    it 'reaches no associations' do
+      expect(Spree::Order.ransackable_associations(:seller)).to be_empty
+      expect(Spree::Product.ransackable_associations(:seller)).to be_empty
+    end
+
+    it "drops the buyer's email and the searches that match on it" do
+      expect(Spree::Order.ransackable_attributes(:seller)).not_to include('email')
+      expect(Spree::Order.ransackable_scopes(:seller)).not_to include('search')
+    end
+  end
+
+  describe '.search_by' do
+    let(:store) { @default_store }
+
+    it 'matches any declared attribute, partially and case-insensitively' do
+      supplier = create(:supplier, store: store, name: 'Acme Supplies', contact_name: 'Jane Roe', email: 'orders@acme.test')
+      other = create(:supplier, store: store, name: 'Globex', contact_name: 'John Doe', email: 'hello@globex.test')
+
+      expect(Spree::Supplier.search('acme')).to contain_exactly(supplier)
+      expect(Spree::Supplier.search('JANE')).to contain_exactly(supplier)
+      expect(Spree::Supplier.search('')).to include(supplier, other)
+    end
+
+    it 'reaches through associations' do
+      variant = create(:variant, sku: 'SEARCH-SKU-1')
+
+      expect(Spree::StockLevel.search('search-sku')).to include(*variant.stock_levels)
+    end
+
+    it 'is offered to an audience only when it may filter on every searched attribute' do
+      expect(Spree::StoreCredit.ransackable_scopes).to include('search')
+      expect(Spree::StoreCredit.ransackable_scopes(:store)).not_to include('search')
+      expect(Spree::StockLevel.ransackable_scopes(:store)).not_to include('search')
+      expect(Spree::Collection.ransackable_scopes(:store)).to include('search')
+    end
+  end
+
+  describe '.ransackable_scopes_skip_sanitize_args' do
+    let(:store) { @default_store }
+
+    it 'hands a search for a word Ransack reads as true or false to the scope as text' do
+      truthy = create(:variant, sku: 'TRUE-100')
+      falsy = create(:variant, sku: 'FALSE-100')
+
+      expect(Spree::Variant.ransack(search: 'true').result).to contain_exactly(truthy)
+      expect(Spree::Variant.ransack(search: 'false').result).to contain_exactly(falsy)
+      expect(Spree::Variant.ransack(search: '1').result).to be_empty
+      expect(truthy.prices).not_to be_empty
+      expect(Spree::Price.ransack(search: 'true').result).to match_array(truthy.prices)
+    end
+
+    it 'does the same for a search declared with search_by' do
+      supplier = create(:supplier, store: store, name: 'True Value')
+      create(:supplier, store: store, name: 'Globex')
+
+      expect(Spree::Supplier.ransack(search: 'true').result).to contain_exactly(supplier)
+      expect(Spree::Supplier.ransack(search: 't').result).to contain_exactly(supplier)
+    end
+
+    it 'leaves flags to the cast, except those that read the value themselves' do
+      expect(Spree::Order.ransackable_scopes_skip_sanitize_args).to include('search')
+      expect(Spree::Order.ransackable_scopes_skip_sanitize_args).not_to include('complete')
+      expect(Spree::Product.ransackable_scopes_skip_sanitize_args).to include('price_gte')
+      expect(Spree::Product.ransackable_scopes_skip_sanitize_args).not_to include('in_stock')
+      expect(Spree::StoreCredit.ransackable_scopes_skip_sanitize_args).to include('search', 'outstanding', 'from_gift_card')
+    end
+
+    it 'leaves a scope lambda declared without a type to the cast, since it may take no value' do
+      model = Class.new(Spree::Supplier) do
+        def self.name = 'Spree::Supplier'
+        scope :flagged, -> { all }
+        self.whitelisted_ransackable_scopes = %w[flagged]
+      end
+
+      expect(model.ransackable_scopes_skip_sanitize_args).not_to include('flagged')
+      expect { model.ransack(flagged: 'true').result.to_a }.not_to raise_error
+    end
+
+    it 'reads a class method taking named options as taking a value' do
+      model = Class.new(Spree::Supplier) do
+        def self.name = 'Spree::Supplier'
+        def self.named(term, **options) = where(name: term)
+        self.whitelisted_ransackable_scopes = %w[named]
+      end
+
+      expect(model.ransackable_scopes_skip_sanitize_args).to include('named')
+    end
+  end
+end
